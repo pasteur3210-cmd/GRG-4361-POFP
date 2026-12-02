@@ -1,3 +1,6 @@
+# V1.4.3
+- Fix three Ruff E702 violations in tests/test_batch.py. Runtime changes limited to version strings.
+
 # V1.4.2
 - EN defaults ON; Fail-Stop and Fast default OFF.
 - Header batch toggles and Start ALL / Stop ALL.

@@ -81,11 +81,13 @@ def test_eight_real_workers(gui):
     gui.responsive_sleep=Mock(return_value=True)
     for u in gui.ui_ports:
         for key,value in [('entry_loops','3'),('entry_off_t','0'),('entry_on_t','0')]:
-            u[key].delete(0,'end'); u[key].insert(0,value)
+            u[key].delete(0,'end')
+            u[key].insert(0,value)
     gui.batch_buttons['control'].invoke()
     deadline=time.monotonic()+10
     while any(gui.port_running) and time.monotonic()<deadline:
-        gui.root.update(); time.sleep(.01)
+        gui.root.update()
+        time.sleep(.01)
     assert not any(gui.port_running)
     assert gui.ping_host.call_count==96
     assert gui.send_cmd_sync.call_count==48
@@ -110,7 +112,8 @@ def test_eight_workers_stop(gui):
     gate.set()
     deadline=time.monotonic()+10
     while any(gui.port_running) and time.monotonic()<deadline:
-        gui.root.update(); time.sleep(.01)
+        gui.root.update()
+        time.sleep(.01)
     assert not any(gui.port_running)
     assert len(list(gui.record_dir.glob('Report_*.csv')))==8
     assert all(u['entry_ip'].cget('background')=='#fde047' for u in gui.ui_ports)

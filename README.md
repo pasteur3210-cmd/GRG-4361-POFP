@@ -1,11 +1,11 @@
-# Cycle V1.4.2
+# Cycle V1.4.3
 
 8-Port Power Cycle Test Tool for Windows 11. Use a private GitHub repository if the source is proprietary.
 
 ## GitHub build / 使用方式
 1. Extract GitHub ZIP. Upload all files inside the folder to repository root, including hidden `.github/workflows/build-windows.yml`. Remove old V1.3 workflow/source from the active branch to avoid confusion.
 2. Actions > Build Windows EXE > Run workflow (push also triggers build). Wait for compileall, critical Ruff checks and pytest to pass.
-3. Download artifact `Cycle_V1.4.2`, extract and run `Cycle_V1.4.2.exe` in a writable folder. Python is not required on the factory PC.
+3. Download artifact `Cycle_V1.4.3`, extract and run `Cycle_V1.4.3.exe` in a writable folder. Python is not required on the factory PC.
 4. Connect the MCU using the correct COM port (default 115200). Connect resets MCU as in V1.3; confirm safe fixture condition first.
 5. Independent Port Test: select required ports (all enabled by default), enter DUT IP/name, OFF/ON seconds, cycles. Fast Mode defaults OFF. Fail-Stop defaults OFF. Use individual Start or Start ALL.
 6. Normal: after ON wait, 4 single-packet pings, no retry. >=1 echo reply = cycle PASS. `Ping Info (OK/Lost)` e.g. `1 / 3`. 0/4 is FAIL. A completed DUT with <=5 failures is green; >5 failures red immediately and permanently for that run.
@@ -22,3 +22,5 @@
 - Local verification Python 3.13.5 with simulated serial (dependency unavailable). GitHub Python 3.11, actual Windows EXE, Ruff gate and fixture tests remain pending.
 
 V1.4.2: batch controls. Header EN, Fast and Fail-Stop toggle all eight checkboxes; mixed selection becomes all checked. Start ALL validates all enabled ports first (including unique IPs), then launches independent workers; Stop ALL requests a controlled stop after confirmation. Batch parameter buttons are locked while running or in Cycle Mode. Keep the existing source filename `cycle_v1_4.py` and replace repository files with this package. No test judgment changes.
+
+V1.4.3: split three E702 statements in batch regression tests; no runtime behavior changes.
