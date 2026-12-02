@@ -1,3 +1,9 @@
+# V1.5.2
+
+- Reuse one Tcl/Tk interpreter per pytest session; isolate GUI tests in separate Toplevel windows.
+- Cancel scheduled callbacks and join workers during teardown.
+- No production logic changes except version strings.
+
 # V1.5.1
 - Replace two assigned lambda callbacks with functools.partial (Ruff E731). Preserve bound keys and runtime behavior.
 - Add regression check against assigned lambdas and multi-statement lines.

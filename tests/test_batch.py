@@ -1,4 +1,3 @@
-import os
 import types
 import time
 from unittest.mock import Mock
@@ -7,23 +6,34 @@ from test_regression import PowerJigApp
 import cycle_v1_4 as m
 
 @pytest.fixture
-def gui(tmp_path, monkeypatch):
-    if os.name != 'nt' and not os.environ.get('DISPLAY'):
-        pytest.skip('GUI requires a display')
-    root = m.tk.Tk()
+def gui(tmp_path, monkeypatch, tk_session):
+    root = m.tk.Toplevel(tk_session)
     root.withdraw()
-    monkeypatch.setattr(m.serial.tools.list_ports, 'comports', lambda: [])
-    monkeypatch.setattr(m.messagebox, 'showerror', Mock())
-    monkeypatch.setattr(m.messagebox, 'showwarning', Mock())
-    monkeypatch.setattr(m.messagebox, 'askyesno', Mock(return_value=True))
-    app = PowerJigApp(root)
-    app.record_dir = tmp_path
-    app.record_root = tmp_path
-    app.entry_po.insert(0, "PO-TEST")
-    app.serial_port = types.SimpleNamespace(is_open=True)
-    app.set_global_btn_state('normal')
-    yield app
-    root.destroy()
+    app = None
+    existing = set(root.tk.splitlist(root.tk.call('after', 'info')))
+    try:
+        monkeypatch.setattr(m.serial.tools.list_ports, 'comports', lambda: [])
+        monkeypatch.setattr(m.messagebox, 'showerror', Mock())
+        monkeypatch.setattr(m.messagebox, 'showwarning', Mock())
+        monkeypatch.setattr(m.messagebox, 'askyesno', Mock(return_value=True))
+        app = PowerJigApp(root)
+        app.record_dir = tmp_path
+        app.record_root = tmp_path
+        app.entry_po.insert(0, "PO-TEST")
+        app.serial_port = types.SimpleNamespace(is_open=True)
+        app.set_global_btn_state('normal')
+        yield app
+    finally:
+        if app is not None:
+            app.port_stop_requested[:] = [True] * 8
+            for worker in app.port_threads:
+                if worker is not None:
+                    worker.join(timeout=6)
+                    assert not worker.is_alive(), 'GUI worker did not terminate'
+        for callback in set(root.tk.splitlist(root.tk.call('after', 'info'))) - existing:
+            root.after_cancel(callback)
+        root.destroy()
+
 
 @pytest.mark.parametrize('key,initial', [('var_enable',True),('var_fast',False),('var_failstop',False)])
 def test_batch_toggle(gui,key,initial):
