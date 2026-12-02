@@ -57,7 +57,7 @@ PORT_COLUMNS = [
     {"name": "Progress", "width": 8, "anchor": "center", "fg": "#008800", "bg": DEFAULT_HEADER_BG},
     {"name": "OK", "width": 5, "anchor": "center", "fg": "#0000ff", "bg": DEFAULT_HEADER_BG},
     {"name": "Fail", "width": 5, "anchor": "center", "fg": "#FF0000", "bg": DEFAULT_HEADER_BG},
-    {"name": "Control", "width": 6, "anchor": "center", "fg": "#000000", "bg": DEFAULT_HEADER_BG},
+    {"name": "Control", "width": 9, "anchor": "center", "fg": "#000000", "bg": DEFAULT_HEADER_BG},
 ]
 
 
@@ -69,7 +69,7 @@ class PowerJigApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("8-Port Power Cycle Test Tool V1.4.1")
+        self.root.title("8-Port Power Cycle Test Tool V1.4.2")
         self.root.geometry("1300x780")
         self.root.protocol("WM_DELETE_WINDOW", self.close_app)
         self.record_dir = (Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent) / "records"
@@ -94,7 +94,7 @@ class PowerJigApp:
 
         self.create_widgets()
         self.refresh_ports()
-        self.log("Cycle V1.4.1 started")
+        self.log("Cycle V1.4.2 started")
 
     def close_app(self):
         if any(self.port_running) or (self.cycle_thread and self.cycle_thread.is_alive()):
@@ -242,6 +242,8 @@ class PowerJigApp:
         for p in range(8):
             if not self.var_cycle_enable.get():
                 self.ui_ports[p]["btn_start"].config(state="normal" if state == "normal" else "disabled")
+
+        self.update_stop_all_btn_state()
 
     def responsive_sleep(self, p, seconds, start_time, p_ui):
         steps = int(seconds * 10)
@@ -415,12 +417,23 @@ class PowerJigApp:
         ports_frame = ttk.LabelFrame(self.root, text=" 8-Port Independent Port Test ")
         ports_frame.pack(anchor="w", padx=12, pady=4)
 
+        self.batch_buttons = {}
         for col_idx, col_info in enumerate(PORT_COLUMNS):
             ports_frame.columnconfigure(col_idx, weight=0)
 
             fg_color = col_info.get("fg", DEFAULT_HEADER_FG)
             bg_color = col_info.get("bg", DEFAULT_HEADER_BG)
 
+            batch_keys = {1: "var_enable", 8: "var_fast", 9: "var_failstop"}
+            if col_idx in batch_keys or col_idx == 14:
+                key = batch_keys.get(col_idx, "control")
+                command = self.toggle_all_tests if key == "control" else lambda k=key: self.toggle_all_options(k)
+                button = tk.Button(ports_frame, text="Start ALL" if key == "control" else col_info["name"],
+                                   font=FONT_HEADER, width=col_info["width"], command=command,
+                                   state="disabled" if key == "control" else "normal")
+                button.grid(row=0, column=col_idx, padx=2, pady=6, sticky="ew")
+                self.batch_buttons[key] = button
+                continue
             lbl_header = tk.Label(
                 ports_frame,
                 text=col_info["name"],
@@ -445,7 +458,7 @@ class PowerJigApp:
             lbl_port.grid(row=row_idx, column=0, padx=2, pady=1)
             p_data["lbl_port"] = lbl_port
 
-            p_data["var_enable"] = tk.BooleanVar(value=False)
+            p_data["var_enable"] = tk.BooleanVar(value=True)
             p_data["chk_enable"] = ttk.Checkbutton(ports_frame, variable=p_data["var_enable"])
             p_data["chk_enable"].grid(row=row_idx, column=1, padx=2, pady=1)
 
@@ -480,7 +493,7 @@ class PowerJigApp:
 
             p_data["entry_on_t"].config(state="normal")
 
-            p_data["var_failstop"] = tk.BooleanVar(value=True)
+            p_data["var_failstop"] = tk.BooleanVar(value=False)
             p_data["chk_failstop"] = ttk.Checkbutton(ports_frame, variable=p_data["var_failstop"])
             p_data["chk_failstop"].grid(row=row_idx, column=9, padx=2, pady=1)
 
@@ -574,6 +587,8 @@ class PowerJigApp:
 
         if self.serial_port and self.serial_port.is_open:
             self.btn_cycle_start.config(state="normal" if is_cycle else "disabled")
+
+        self.update_stop_all_btn_state()
 
     def toggle_cycle_seq_ui(self):
         is_seq = self.var_cycle_seq.get()
@@ -878,37 +893,89 @@ class PowerJigApp:
                 messagebox.showwarning("Warning", f"Enable PB{p} first.")
                 return
 
-            if not self.serial_port or not self.serial_port.is_open or (self.cycle_thread and self.cycle_thread.is_alive()):
+            if self.var_cycle_enable.get() or not self.serial_port or not self.serial_port.is_open or (self.cycle_thread and self.cycle_thread.is_alive()):
                 messagebox.showwarning("Warning", "Connect MCU and stop Cycle Mode first.")
                 return
-            u = self.ui_ports[p]
             try:
-                ip = str(ipaddress.IPv4Address(u["entry_ip"].get().strip()))
-                off, on = float(u["entry_off_t"].get()), float(u["entry_on_t"].get())
-                loops = int(u["entry_loops"].get())
-                if not all(math.isfinite(x) and x >= 0 for x in (off, on)) or loops <= 0:
-                    raise ValueError("Invalid duration or cycle count")
-                config = (dut_name, ip, off, on, loops, u["var_fast"].get(), u["var_failstop"].get())
+                config = self.port_config(p)
             except ValueError as exc:
                 messagebox.showerror("Invalid settings", str(exc))
                 return
-            self.reset_port_ui(p)
-            for key in ("entry_name", "entry_ip", "entry_off_t", "entry_on_t", "entry_loops"):
-                u[key].config(state="readonly")
-            for key in ("chk_enable", "chk_fast", "chk_failstop"):
-                u[key].config(state="disabled")
+            self.start_port(p, config)
 
-            self.port_running[p] = True
-            self.port_stop_requested[p] = False
+    def port_config(self, p):
+        u = self.ui_ports[p]
+        try:
+            ip = str(ipaddress.IPv4Address(u["entry_ip"].get().strip()))
+            off, on = float(u["entry_off_t"].get()), float(u["entry_on_t"].get())
+            loops = int(u["entry_loops"].get())
+            if not all(math.isfinite(x) and x >= 0 for x in (off, on)) or loops <= 0:
+                raise ValueError("Invalid duration or cycle count")
+        except ValueError as exc:
+            raise ValueError(f"PB{p}: {exc}") from exc
+        return (u["entry_name"].get().strip(), ip, off, on, loops,
+                u["var_fast"].get(), u["var_failstop"].get())
 
-            btn = self.ui_ports[p]["btn_start"]
-            btn.config(text="Stop", bg=COLOR_STOP_BG, fg=COLOR_STOP_FG, activebackground=COLOR_STOP_BG, activeforeground=COLOR_STOP_FG)
-
-            self.update_stop_all_btn_state()
-
-            t = threading.Thread(target=self.run_single_port_test, args=(p, config), daemon=True)
-            self.port_threads[p] = t
+    def start_port(self, p, config):
+        if self.port_running[p]:
+            return
+        u = self.ui_ports[p]
+        self.reset_port_ui(p)
+        for key in ("entry_name", "entry_ip", "entry_off_t", "entry_on_t", "entry_loops"):
+            u[key].config(state="readonly")
+        for key in ("chk_enable", "chk_fast", "chk_failstop"):
+            u[key].config(state="disabled")
+        self.port_running[p] = True
+        self.port_stop_requested[p] = False
+        u["btn_start"].config(text="Stop", bg=COLOR_STOP_BG, fg=COLOR_STOP_FG,
+                              activebackground=COLOR_STOP_BG, activeforeground=COLOR_STOP_FG)
+        self.update_stop_all_btn_state()
+        t = threading.Thread(target=self.run_single_port_test, args=(p, config), daemon=True)
+        self.port_threads[p] = t
+        try:
             t.start()
+        except RuntimeError as exc:
+            self.set_result_color(p, "ERROR")
+            self.finish_port_test(p)
+            self.log(f"[PB{p}] Thread start failed: {exc}")
+            raise
+
+    def toggle_all_options(self, key):
+        if any(self.port_running) or self.var_cycle_enable.get():
+            return
+        value = not all(u[key].get() for u in self.ui_ports)
+        for p, u in enumerate(self.ui_ports):
+            u[key].set(value)
+            if key == "var_fast":
+                self.toggle_fast_test_ui(p)
+
+    def toggle_all_tests(self):
+        if any(self.port_running):
+            self.stop_all_ports()
+            return
+        if (self.var_cycle_enable.get() or not self.serial_port or not self.serial_port.is_open
+                or (self.cycle_thread and self.cycle_thread.is_alive())):
+            return
+        selected = [p for p, u in enumerate(self.ui_ports) if u["var_enable"].get()]
+        if not selected:
+            messagebox.showwarning("Warning", "Enable at least one port.")
+            return
+        try:
+            configs = [(p, self.port_config(p)) for p in selected]
+            if len({config[1] for _, config in configs}) != len(configs):
+                raise ValueError("Duplicate DUT IP addresses among enabled ports.")
+        except ValueError as exc:
+            messagebox.showerror("Invalid settings", str(exc))
+            return
+        self.log(f"Start ALL requested: {selected}")
+        try:
+            for p, config in configs:
+                self.start_port(p, config)
+        except RuntimeError as exc:
+            for p in range(8):
+                if self.port_running[p]:
+                    self.port_stop_requested[p] = True
+            messagebox.showerror("Start ALL failed", str(exc))
 
     def stop_all_ports(self):
         confirm = messagebox.askyesno("Confirm Stop ALL", "Stop all running ports?", icon="warning")
@@ -921,6 +988,12 @@ class PowerJigApp:
     def update_stop_all_btn_state(self):
         any_running = any(self.port_running)
         self.btn_stop_all_ports.config(state="normal" if any_running else "disabled")
+        independent = not self.var_cycle_enable.get()
+        connected = bool(self.serial_port and self.serial_port.is_open)
+        for key in ("var_enable", "var_fast", "var_failstop"):
+            self.batch_buttons[key].config(state="normal" if independent and not any_running else "disabled")
+        self.batch_buttons["control"].config(text="Stop ALL" if any_running else "Start ALL",
+            state="normal" if any_running or (independent and connected) else "disabled")
 
     def ping_host(self, host):
         param = "-n" if platform.system().lower() == "windows" else "-c"
@@ -1081,7 +1154,7 @@ class PowerJigApp:
             with open(filename, "x", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 for row in [
-                    ["Version", "V1.4.1"], ["Port", f"PB{p}"], ["Model name", dut_name],
+                    ["Version", "V1.4.2"], ["Port", f"PB{p}"], ["Model name", dut_name],
                     ["Fast Mode", "yes" if is_fast else "no"], ["IP", ip], ["MAC", mac],
                     ["ON time (s)", on_time], ["OFF time (s)", off_time],
                     ["Target cycles", total_cycles], ["Evaluated cycles", len(records)],

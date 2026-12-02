@@ -1,3 +1,9 @@
+# V1.4.2
+- EN defaults ON; Fail-Stop and Fast default OFF.
+- Header batch toggles and Start ALL / Stop ALL.
+- Validate all selected settings and unique IPs before batch start; interlock with Cycle Mode.
+- Preserve worker logic and report schema (version updated).
+
 # Cycle V1.4.1
 - Explicit UTF-8 in English UI source test; regression simulates CP1252 default.
 - Close CSV reader using context manager; version metadata and artifact updated. No runtime test logic changes.
