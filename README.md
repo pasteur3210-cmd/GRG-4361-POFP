@@ -1,11 +1,11 @@
-# Cycle V1.4
+# Cycle V1.4.1
 
 8-Port Power Cycle Test Tool for Windows 11. Use a private GitHub repository if the source is proprietary.
 
 ## GitHub build / 使用方式
 1. Extract GitHub ZIP. Upload all files inside the folder to repository root, including hidden `.github/workflows/build-windows.yml`. Remove old V1.3 workflow/source from the active branch to avoid confusion.
 2. Actions > Build Windows EXE > Run workflow (push also triggers build). Wait for compileall, critical Ruff checks and pytest to pass.
-3. Download artifact `Cycle_V1.4`, extract and run `Cycle_V1.4.exe` in a writable folder. Python is not required on the factory PC.
+3. Download artifact `Cycle_V1.4.1`, extract and run `Cycle_V1.4.1.exe` in a writable folder. Python is not required on the factory PC.
 4. Connect the MCU using the correct COM port (default 115200). Connect resets MCU as in V1.3; confirm safe fixture condition first.
 5. Independent Port Test: enable PB0, enter DUT IP/name, OFF/ON seconds, cycles. Fast Mode defaults OFF. Fail-Stop defaults ON. Start.
 6. Normal: after ON wait, 4 single-packet pings, no retry. >=1 echo reply = cycle PASS. `Ping Info (OK/Lost)` e.g. `1 / 3`. 0/4 is FAIL. A completed DUT with <=5 failures is green; >5 failures red immediately and permanently for that run.
@@ -20,3 +20,5 @@
 - Sequential mode switching logic retained; legacy limitations include no full relay state feedback/ACK gating and no guaranteed all-off on stop. Use only supervised and verify final relay state. No new electrical safety guarantee.
 - Do not close/disconnect or manually issue ALL/RESET during tests. Once fail-stop holds power ON, use ALL OFF after investigation when other tests have stopped, or use fixture controls under approved SOP.
 - Local verification Python 3.13.5 with simulated serial (dependency unavailable). GitHub Python 3.11, actual Windows EXE, Ruff gate and fixture tests remain pending.
+
+V1.4.1: encoding-only maintenance release; keep the existing source filename `cycle_v1_4.py` and replace all repository files with this package. No test judgment changes.

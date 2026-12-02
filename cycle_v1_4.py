@@ -69,7 +69,7 @@ class PowerJigApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("8-Port Power Cycle Test Tool V1.4")
+        self.root.title("8-Port Power Cycle Test Tool V1.4.1")
         self.root.geometry("1300x780")
         self.root.protocol("WM_DELETE_WINDOW", self.close_app)
         self.record_dir = (Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent) / "records"
@@ -94,7 +94,7 @@ class PowerJigApp:
 
         self.create_widgets()
         self.refresh_ports()
-        self.log("Cycle V1.4 started")
+        self.log("Cycle V1.4.1 started")
 
     def close_app(self):
         if any(self.port_running) or (self.cycle_thread and self.cycle_thread.is_alive()):
@@ -1081,7 +1081,7 @@ class PowerJigApp:
             with open(filename, "x", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 for row in [
-                    ["Version", "V1.4"], ["Port", f"PB{p}"], ["Model name", dut_name],
+                    ["Version", "V1.4.1"], ["Port", f"PB{p}"], ["Model name", dut_name],
                     ["Fast Mode", "yes" if is_fast else "no"], ["IP", ip], ["MAC", mac],
                     ["ON time (s)", on_time], ["OFF time (s)", off_time],
                     ["Target cycles", total_cycles], ["Evaluated cycles", len(records)],

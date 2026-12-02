@@ -1,3 +1,7 @@
+# Cycle V1.4.1
+- Explicit UTF-8 in English UI source test; regression simulates CP1252 default.
+- Close CSV reader using context manager; version metadata and artifact updated. No runtime test logic changes.
+
 # Cycle V1.4
 - Normal independent mode: exactly four single-packet calls, one round, any success passes; record counts, individual states and accumulated failures.
 - DUT IP color: >5 red, completed <=5 green, incomplete/error yellow. Fail-Stop threshold changed to sixth failure; retain ON for investigation. Fast mode default OFF to select new normal standard.
