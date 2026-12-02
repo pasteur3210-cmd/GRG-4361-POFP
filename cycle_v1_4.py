@@ -5,6 +5,7 @@ import queue
 import sys
 import uuid
 from pathlib import Path
+from functools import partial
 from datetime import datetime
 from record_rules import sequential_ips, validate_po, report_path, copy_value
 from cycle_rules import FAIL_LIMIT, overall_result
@@ -71,7 +72,7 @@ class PowerJigApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("8-Port Power Cycle Test Tool V1.5")
+        self.root.title("8-Port Power Cycle Test Tool V1.5.1")
         self.root.geometry("1300x780")
         self.root.protocol("WM_DELETE_WINDOW", self.close_app)
         self.record_dir = (Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent) / "records"
@@ -98,7 +99,7 @@ class PowerJigApp:
 
         self.create_widgets()
         self.refresh_ports()
-        self.log("Cycle V1.5 started")
+        self.log("Cycle V1.5.1 started")
 
     def close_app(self):
         if any(self.port_running) or (self.cycle_thread and self.cycle_thread.is_alive()):
@@ -442,9 +443,9 @@ class PowerJigApp:
                 if key == "control":
                     command = self.toggle_all_tests
                 elif key.startswith("entry_"):
-                    command = lambda k=key: self.copy_batch_parameter(k)
+                    command = partial(self.copy_batch_parameter, key)
                 else:
-                    command = lambda k=key: self.toggle_all_options(k)
+                    command = partial(self.toggle_all_options, key)
                 button = tk.Button(ports_frame, text="Start ALL" if key == "control" else col_info["name"],
                                    font=FONT_HEADER, width=col_info["width"], command=command,
                                    state="disabled" if key == "control" else "normal")
@@ -1241,7 +1242,7 @@ class PowerJigApp:
             with open(filename, "x", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 for row in [
-                    ["Version", "V1.5"], ["PO No.", getattr(self, "active_po", "")], ["Port", f"PB{p}"], ["Model name", dut_name],
+                    ["Version", "V1.5.1"], ["PO No.", getattr(self, "active_po", "")], ["Port", f"PB{p}"], ["Model name", dut_name],
                     ["Fast Mode", "yes" if is_fast else "no"], ["IP", ip], ["MAC", mac],
                     ["ON time (s)", on_time], ["OFF time (s)", off_time],
                     ["Target cycles", total_cycles], ["Evaluated cycles", len(records)],

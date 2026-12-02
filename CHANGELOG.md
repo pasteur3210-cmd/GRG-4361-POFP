@@ -1,3 +1,7 @@
+# V1.5.1
+- Replace two assigned lambda callbacks with functools.partial (Ruff E731). Preserve bound keys and runtime behavior.
+- Add regression check against assigned lambdas and multi-statement lines.
+
 # V1.5
 - Add five PB0-based batch parameter buttons, sequential IPv4 validation and active-test interlocks.
 - Require PO for both test modes; organize records and logs by PO, preserve pre-PO startup logs.

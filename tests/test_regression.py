@@ -14,7 +14,9 @@ except ImportError:
     serial = types.ModuleType('serial')
     serial.tools = types.ModuleType('serial.tools')
     serial.tools.list_ports = types.ModuleType('serial.tools.list_ports')
-    serial.tools.list_ports.comports = lambda: []
+    def empty_comports():
+        return []
+    serial.tools.list_ports.comports = empty_comports
     sys.modules.update({'serial': serial, 'serial.tools': serial.tools,
                         'serial.tools.list_ports': serial.tools.list_ports})
 from cycle_v1_4 import PowerJigApp
@@ -88,7 +90,9 @@ def test_stop_mid_round(tmp_path):
 
 def test_ack_error(tmp_path):
     app = fixture(tmp_path, [True]*4)
-    app.send_cmd_sync.side_effect = lambda cmd: '' if cmd.endswith(':1') else 'ACK:'+cmd
+    def ack_or_empty(cmd):
+        return '' if cmd.endswith(':1') else 'ACK:'+cmd
+    app.send_cmd_sync.side_effect = ack_or_empty
     meta, rows = read_report(run(app)[0])
     assert meta['Overall Result']=='ERROR' and not rows
     assert app.ping_host.call_count == 0
