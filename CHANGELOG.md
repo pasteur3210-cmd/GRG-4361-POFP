@@ -1,3 +1,10 @@
+# V1.5
+- Add five PB0-based batch parameter buttons, sequential IPv4 validation and active-test interlocks.
+- Require PO for both test modes; organize records and logs by PO, preserve pre-PO startup logs.
+- Report names include MAC or UNKNOWN_MAC and start timestamp; numeric suffix avoids existing names. Add PO to CSV metadata.
+- Preserve independent and sequential worker test policies.
+- Add 43 regression cases; retain original 71 cases (GUI fixture adapted to PO).
+
 # V1.4.3
 - Fix three Ruff E702 violations in tests/test_batch.py. Runtime changes limited to version strings.
 

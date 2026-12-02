@@ -5,6 +5,8 @@ import queue
 import sys
 import uuid
 from pathlib import Path
+from datetime import datetime
+from record_rules import sequential_ips, validate_po, report_path, copy_value
 from cycle_rules import FAIL_LIMIT, overall_result
 import os
 import platform
@@ -69,12 +71,14 @@ class PowerJigApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("8-Port Power Cycle Test Tool V1.4.3")
+        self.root.title("8-Port Power Cycle Test Tool V1.5")
         self.root.geometry("1300x780")
         self.root.protocol("WM_DELETE_WINDOW", self.close_app)
         self.record_dir = (Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent) / "records"
         self.record_dir.mkdir(exist_ok=True)
-        self.session_id = uuid.uuid4().hex[:12]
+        self.record_root = self.record_dir
+        self.active_po = ""
+        self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.log_lock = threading.Lock()
         self.ui_queue = queue.Queue()
         self.root.after(50, self.drain_ui)
@@ -94,7 +98,7 @@ class PowerJigApp:
 
         self.create_widgets()
         self.refresh_ports()
-        self.log("Cycle V1.4.3 started")
+        self.log("Cycle V1.5 started")
 
     def close_app(self):
         if any(self.port_running) or (self.cycle_thread and self.cycle_thread.is_alive()):
@@ -308,6 +312,13 @@ class PowerJigApp:
         self.btn_all_off = ttk.Button(top_frame, text="ALL OFF", command=lambda: self.manual_command("ALL:0"), state="disabled")
         self.btn_all_off.grid(row=0, column=8, padx=5, pady=3)
 
+        ttk.Label(top_frame, text="PO No.:", font=FONT_HEADER).grid(row=1, column=0, padx=5, pady=3)
+        self.entry_po = ttk.Entry(top_frame, width=24)
+        self.entry_po.grid(row=1, column=1, columnspan=2, sticky="ew", padx=5)
+        self.lbl_record_path = ttk.Label(top_frame, text="Record Path: records / (PO required)")
+        self.lbl_record_path.grid(row=1, column=3, columnspan=6, sticky="w", padx=5)
+        self.entry_po.bind("<KeyRelease>", self.preview_po)
+
         # ================= 2. CYCLE MODE Control區塊 =================
         cycle_frame = ttk.LabelFrame(self.root, text=" CYCLE MODE (Sequential Test) ")
         cycle_frame.pack(fill="x", padx=12, pady=4)
@@ -424,10 +435,16 @@ class PowerJigApp:
             fg_color = col_info.get("fg", DEFAULT_HEADER_FG)
             bg_color = col_info.get("bg", DEFAULT_HEADER_BG)
 
-            batch_keys = {1: "var_enable", 8: "var_fast", 9: "var_failstop"}
+            batch_keys = {1: "var_enable", 2: "entry_name", 3: "entry_ip", 5: "entry_off_t",
+                          6: "entry_on_t", 7: "entry_loops", 8: "var_fast", 9: "var_failstop"}
             if col_idx in batch_keys or col_idx == 14:
                 key = batch_keys.get(col_idx, "control")
-                command = self.toggle_all_tests if key == "control" else lambda k=key: self.toggle_all_options(k)
+                if key == "control":
+                    command = self.toggle_all_tests
+                elif key.startswith("entry_"):
+                    command = lambda k=key: self.copy_batch_parameter(k)
+                else:
+                    command = lambda k=key: self.toggle_all_options(k)
                 button = tk.Button(ports_frame, text="Start ALL" if key == "control" else col_info["name"],
                                    font=FONT_HEADER, width=col_info["width"], command=command,
                                    state="disabled" if key == "control" else "normal")
@@ -639,7 +656,10 @@ class PowerJigApp:
             messagebox.showerror("Error", "Check numeric settings.")
             return
 
+        if not self.prepare_po():
+            return
         self.cycle_running = True
+        self.entry_po.config(state="readonly")
         self.btn_cycle_start.config(state="disabled")
         self.btn_cycle_stop.config(state="normal")
 
@@ -664,6 +684,7 @@ class PowerJigApp:
 
         self.cycle_thread = threading.Thread(target=self.run_cycle_mode_thread, args=(cycle_config,), daemon=True)
         self.cycle_thread.start()
+        self.root.after(100, self.wait_cycle_idle)
 
     def stop_cycle_mode(self):
         self.cycle_running = False
@@ -833,12 +854,13 @@ class PowerJigApp:
         self.log("=== CYCLE MODE Test ended ===")
 
     def generate_cycle_csv_report(self, config, start_t, stop_t, records):
-        filename = self.record_dir / f"Report_CycleMode_{uuid.uuid4().hex[:12]}.csv"
+        filename = report_path(self.record_dir, "Report_CycleMode", start_t)
         seq_str = "->".join([f"PB{p}" for p in config["sequence"]])
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
+            with open(filename, "x", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 writer.writerow(["=== CYCLE MODE Test Report ==="])
+                writer.writerow(["PO No.", getattr(self, "active_po", "")])
                 writer.writerow(["Sequence:", seq_str])
                 writer.writerow(["Switch Mode:", "OFF before ON" if config["mode"] == "OFF_FIRST" else "ON before OFF"])
                 writer.writerow(["Switch (ms):", config["ms_interval"]])
@@ -901,7 +923,8 @@ class PowerJigApp:
             except ValueError as exc:
                 messagebox.showerror("Invalid settings", str(exc))
                 return
-            self.start_port(p, config)
+            if self.prepare_po():
+                self.start_port(p, config)
 
     def port_config(self, p):
         u = self.ui_ports[p]
@@ -940,6 +963,62 @@ class PowerJigApp:
             self.log(f"[PB{p}] Thread start failed: {exc}")
             raise
 
+    def preview_po(self, event=None):
+        try:
+            po = validate_po(self.entry_po.get())
+        except ValueError:
+            po = "(PO required or invalid)"
+        self.lbl_record_path.config(text=f"Record Path: records / {po}")
+
+    def prepare_po(self):
+        try:
+            po = validate_po(self.entry_po.get())
+            if any(self.port_running) or self.cycle_running or (self.cycle_thread and self.cycle_thread.is_alive()):
+                if po != self.active_po:
+                    raise ValueError("Cannot change PO during a test.")
+                return True
+            folder = self.record_root / po
+            folder.mkdir(parents=True, exist_ok=True)
+            if folder.resolve().parent != self.record_root.resolve():
+                raise ValueError("Invalid PO directory.")
+            with self.log_lock:
+                self.record_dir = folder
+                if po != self.active_po:
+                    self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                self.active_po = po
+            self.preview_po()
+            self.log(f"PO selected: {po}")
+            return True
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Invalid PO", str(exc))
+            return False
+
+    def wait_cycle_idle(self):
+        if self.cycle_thread and self.cycle_thread.is_alive():
+            self.root.after(100, self.wait_cycle_idle)
+        else:
+            self.update_stop_all_btn_state()
+
+    def copy_batch_parameter(self, key):
+        if any(self.port_running) or self.var_cycle_enable.get():
+            return
+        try:
+            raw = self.ui_ports[0][key].get()
+            values = sequential_ips(raw) if key == "entry_ip" else [copy_value(key, raw)] * 8
+        except ValueError as exc:
+            messagebox.showerror("Invalid settings", str(exc))
+            return
+        for p, value in enumerate(values):
+            entry = self.ui_ports[p][key]
+            if entry.get() == value:
+                continue
+            state = str(entry.cget("state"))
+            entry.config(state="normal")
+            entry.delete(0, "end")
+            entry.insert(0, value)
+            entry.config(state=state)
+            self.reset_port_ui(p)
+
     def toggle_all_options(self, key):
         if any(self.port_running) or self.var_cycle_enable.get():
             return
@@ -967,6 +1046,8 @@ class PowerJigApp:
         except ValueError as exc:
             messagebox.showerror("Invalid settings", str(exc))
             return
+        if not self.prepare_po():
+            return
         self.log(f"Start ALL requested: {selected}")
         try:
             for p, config in configs:
@@ -990,7 +1071,10 @@ class PowerJigApp:
         self.btn_stop_all_ports.config(state="normal" if any_running else "disabled")
         independent = not self.var_cycle_enable.get()
         connected = bool(self.serial_port and self.serial_port.is_open)
-        for key in ("var_enable", "var_fast", "var_failstop"):
+        self.entry_po.config(state="readonly" if any_running or self.cycle_running or (self.cycle_thread and self.cycle_thread.is_alive()) else "normal")
+        for key in self.batch_buttons:
+            if key == "control":
+                continue
             self.batch_buttons[key].config(state="normal" if independent and not any_running else "disabled")
         self.batch_buttons["control"].config(text="Stop ALL" if any_running else "Start ALL",
             state="normal" if any_running or (independent and connected) else "disabled")
@@ -1149,12 +1233,15 @@ class PowerJigApp:
     def generate_csv_report(self, p, dut_name, ip, mac, is_fast, off_time, on_time,
                             start_t, stop_t, total_cycles, records, overall, error, held_on):
         safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", dut_name)[:40]
-        filename = self.record_dir / f"Report_PB{p}_{safe_name}_{uuid.uuid4().hex[:12]}.csv"
+        mac_token = re.sub(r"[:-]", "", mac).upper()
+        if not re.fullmatch(r"[0-9A-F]{12}", mac_token):
+            mac_token = "UNKNOWN_MAC"
+        filename = report_path(self.record_dir, f"Report_PB{p}_{safe_name}_{mac_token}", start_t)
         try:
             with open(filename, "x", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 for row in [
-                    ["Version", "V1.4.3"], ["Port", f"PB{p}"], ["Model name", dut_name],
+                    ["Version", "V1.5"], ["PO No.", getattr(self, "active_po", "")], ["Port", f"PB{p}"], ["Model name", dut_name],
                     ["Fast Mode", "yes" if is_fast else "no"], ["IP", ip], ["MAC", mac],
                     ["ON time (s)", on_time], ["OFF time (s)", off_time],
                     ["Target cycles", total_cycles], ["Evaluated cycles", len(records)],

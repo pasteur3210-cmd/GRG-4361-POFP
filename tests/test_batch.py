@@ -18,6 +18,8 @@ def gui(tmp_path, monkeypatch):
     monkeypatch.setattr(m.messagebox, 'askyesno', Mock(return_value=True))
     app = PowerJigApp(root)
     app.record_dir = tmp_path
+    app.record_root = tmp_path
+    app.entry_po.insert(0, "PO-TEST")
     app.serial_port = types.SimpleNamespace(is_open=True)
     app.set_global_btn_state('normal')
     yield app
