@@ -9,6 +9,7 @@ from functools import partial
 from datetime import datetime
 from record_rules import sequential_ips, validate_po, report_path, copy_value
 from cycle_rules import FAIL_LIMIT, overall_result
+from batch_summary import BatchSummary, packaged_smoke
 import os
 import platform
 import re
@@ -72,13 +73,14 @@ class PowerJigApp:
 
     def __init__(self, root):
         self.root = root
-        self.root.title("8-Port Power Cycle Test Tool V1.5.2")
+        self.root.title("8-Port Power Cycle Test Tool V1.6")
         self.root.geometry("1300x780")
         self.root.protocol("WM_DELETE_WINDOW", self.close_app)
         self.record_dir = (Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent) / "records"
         self.record_dir.mkdir(exist_ok=True)
         self.record_root = self.record_dir
         self.active_po = ""
+        self.batch_ports = {}
         self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.log_lock = threading.Lock()
         self.ui_queue = queue.Queue()
@@ -99,7 +101,7 @@ class PowerJigApp:
 
         self.create_widgets()
         self.refresh_ports()
-        self.log("Cycle V1.5.2 started")
+        self.log("Cycle V1.6 started")
 
     def close_app(self):
         if any(self.port_running) or (self.cycle_thread and self.cycle_thread.is_alive()):
@@ -1049,11 +1051,26 @@ class PowerJigApp:
             return
         if not self.prepare_po():
             return
+        try:
+            batch = BatchSummary(self.record_dir, self.active_po, configs)
+            batch.save()
+        except Exception as exc:
+            self.log(f"[Summary ERROR] Cannot create batch report: {exc}")
+            messagebox.showerror("Summary error", str(exc))
+            return
+        self.batch_ports.update({p: batch for p in selected})
+        self.log(f"[Summary] Created {batch.path}")
         self.log(f"Start ALL requested: {selected}")
+        started = set()
         try:
             for p, config in configs:
                 self.start_port(p, config)
+                started.add(p)
         except RuntimeError as exc:
+            for p in set(selected) - started:
+                self.batch_ports.pop(p, None)
+                batch.not_started(p, str(exc))
+            self.save_batch_summary(batch)
             for p in range(8):
                 if self.port_running[p]:
                     self.port_stop_requested[p] = True
@@ -1238,11 +1255,8 @@ class PowerJigApp:
         if not re.fullmatch(r"[0-9A-F]{12}", mac_token):
             mac_token = "UNKNOWN_MAC"
         filename = report_path(self.record_dir, f"Report_PB{p}_{safe_name}_{mac_token}", start_t)
-        try:
-            with open(filename, "x", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                for row in [
-                    ["Version", "V1.5.2"], ["PO No.", getattr(self, "active_po", "")], ["Port", f"PB{p}"], ["Model name", dut_name],
+        metadata = [
+                    ["Version", "V1.6"], ["PO No.", getattr(self, "active_po", "")], ["Port", f"PB{p}"], ["Model name", dut_name],
                     ["Fast Mode", "yes" if is_fast else "no"], ["IP", ip], ["MAC", mac],
                     ["ON time (s)", on_time], ["OFF time (s)", off_time],
                     ["Target cycles", total_cycles], ["Evaluated cycles", len(records)],
@@ -1250,7 +1264,13 @@ class PowerJigApp:
                     ["PASS", sum(r["result"] == "PASS" for r in records)],
                     ["FAIL", sum(r["result"] == "FAIL" for r in records)],
                     ["Overall Result", overall], ["Error", error], ["Fail-Stop held ON", held_on],
-                    ["Start time", start_t], ["Stop time", stop_t], [],
+                    ["Start time", start_t], ["Stop time", stop_t],
+        ]
+        report_error = ""
+        try:
+            with open(filename, "x", newline="", encoding="utf-8-sig") as f:
+                writer = csv.writer(f)
+                for row in metadata + [[],
                     ["Cycle", "ON interval", "OFF interval", "Cycle Result", "Ping Sent", "Ping Received",
                      "Ping Lost", "Ping Info (OK/Lost)", "Packet Loss (%)", "Packet States", "Accumulated Fail", "Cycle Completed"]]:
                     writer.writerow(row)
@@ -1263,9 +1283,39 @@ class PowerJigApp:
         except Exception as exc:
             self.set_result_color(p, "ERROR" if overall != "FAIL" else "FAIL")
             self.log(f"[Report ERROR] {exc}")
+            report_error = f"CSV export failed: {exc}"
+        if p in getattr(self, "batch_ports", {}):
+            self.ui_call(self.complete_batch_port, p, metadata, report_error)
+
+    def complete_batch_port(self, p, metadata, report_error):
+        batch = self.batch_ports.pop(p, None)
+        if batch is not None:
+            batch.complete(p, metadata, report_error)
+            self.save_batch_summary(batch)
+
+    def save_batch_summary(self, batch):
+        try:
+            batch.save()
+            self.log(f"[Summary] Updated {batch.path}")
+        except PermissionError as exc:
+            # Excel may hold the original workbook open on Windows.
+            original = batch.path
+            batch.path = original.with_name(original.stem + "_recovery_" + uuid.uuid4().hex[:8] + ".xlsx")
+            try:
+                batch.save()
+                self.log(f"[Summary] Original locked; latest report saved to {batch.path}")
+            except Exception as retry_exc:
+                self.log(f"[Summary ERROR] {exc}; recovery failed: {retry_exc}")
+                messagebox.showerror("Summary error", str(retry_exc))
+        except Exception as exc:
+            self.log(f"[Summary ERROR] {exc}")
+            messagebox.showerror("Summary error", str(exc))
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = PowerJigApp(root)
-    root.mainloop()
+    if len(sys.argv) == 3 and sys.argv[1] == "--summary-smoke-test":
+        packaged_smoke(sys.argv[2])
+    else:
+        root = tk.Tk()
+        app = PowerJigApp(root)
+        root.mainloop()

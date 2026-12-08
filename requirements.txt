@@ -2,3 +2,5 @@ pyserial>=3.5,<4
 pyinstaller>=6,<7
 pytest>=8,<10
 ruff>=0.9,<1
+
+openpyxl==3.1.5

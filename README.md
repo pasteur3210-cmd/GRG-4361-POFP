@@ -1,11 +1,11 @@
-# Cycle V1.5.2
+# Cycle V1.6
 
 8-Port Power Cycle Test Tool for Windows 11. Use a private GitHub repository if the source is proprietary.
 
 ## GitHub build / 使用方式
 1. Extract GitHub ZIP. Upload all files inside the folder to repository root, including hidden `.github/workflows/build-windows.yml`. Remove old V1.3 workflow/source from the active branch to avoid confusion.
 2. Actions > Build Windows EXE > Run workflow (push also triggers build). Wait for compileall, critical Ruff checks and pytest to pass.
-3. Download artifact `Cycle_V1.5.2`, extract and run `Cycle_V1.5.2.exe` in a writable folder. Python is not required on the factory PC.
+3. Download artifact `Cycle_V1.6`, extract and run `Cycle_V1.6.exe` in a writable folder. Python is not required on the factory PC.
 4. Connect the MCU using the correct COM port (default 115200). Connect resets MCU as in V1.3; confirm safe fixture condition first.
 5. Independent Port Test: select required ports (all enabled by default), enter DUT IP/name, OFF/ON seconds, cycles. Fast Mode defaults OFF. Fail-Stop defaults OFF. Use individual Start or Start ALL.
 6. Normal: after ON wait, 4 single-packet pings, no retry. >=1 echo reply = cycle PASS. `Ping Info (OK/Lost)` e.g. `1 / 3`. 0/4 is FAIL. A completed DUT with <=5 failures is green; >5 failures red immediately and permanently for that run.
@@ -33,3 +33,10 @@ V1.4.3: split three E702 statements in batch regression tests; no runtime behavi
 
 ## V1.5.2 CI verification
 The Windows workflow checks Tcl/Tk initialization before running pytest. GUI tests share a session interpreter and create isolated Toplevel windows. GUI test failures are not skipped on Windows. If the preflight fails, retain the full runner log; the actual Windows Tcl installation or file access must be investigated.
+
+## V1.6 Batch Summary (no new operator controls)
+- Start ALL creates one XLSX in records/<PO>/; only enabled ports are included. Individual Start and Cycle Mode do not create a batch summary. CSV and logs are unchanged except version and summary messages.
+- Summary contains the 19 metadata fields from each CSV; Version and PO are shared, Port is column header, Model name and Fast Mode are shared only if equal. No per-cycle records are duplicated. Batch Result is FAIL if any DUT fails, TESTING while any is unfinished otherwise, ERROR before ABORTED at finalization, PASS only if all PASS.
+- The workbook is initialized before relay commands and updated when each port's CSV is finalized, not every cycle. If initial creation fails Start ALL is blocked before any relay starts. Close the workbook while tests run; if Excel locks it, a recovery workbook is created and its path logged. If final writes fail, an error is logged/displayed; do not use stale TESTING snapshots for release. No crash recovery guarantee.
+- Build uses openpyxl 3.1.5; GitHub also runs the packaged EXE in a hardware-free XLSX smoke-test mode and reads back the generated workbook before artifact upload.
+- Local validation: 138 cases x 3 rounds, no skipped tests; Linux Python 3.13.5, Tk 8.6, simulated serial/Ping. Ruff, Windows build and actual hardware remain unverified locally.

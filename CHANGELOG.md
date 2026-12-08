@@ -1,3 +1,8 @@
+## V1.6
+- Add per-Start ALL batch summary workbook with PO grouping, 19 metadata fields, mixed-field handling and status colors.
+- Preserve independent CSV and existing operator UI and test core; add packaged XLSX smoke check.
+- Add 23 regression cases; three rounds of 138 tests passed locally.
+
 # V1.5.2
 
 - Reuse one Tcl/Tk interpreter per pytest session; isolate GUI tests in separate Toplevel windows.
